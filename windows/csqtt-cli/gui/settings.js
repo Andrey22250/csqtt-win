@@ -171,8 +171,7 @@
 
   // Mode helpers mirroring vk_mode_policy.rs
   function vkAuthModeForHashMode(hashMode, currentAuthMode) {
-    if (hashMode === "auto_js") return "auto_js";
-    if (hashMode === "auto_api") return "vkcalls";
+    if (hashMode === "auto_api" || hashMode === "auto_js") return "auto_js";
     if (currentAuthMode === "auto_js") return "vkcalls";
     return currentAuthMode || "vkcalls";
   }
@@ -384,7 +383,7 @@
       text = "• Старый метод получения credentials через эмуляцию браузерного клиента.\n" +
              "• При таком способе VK может потребовать прохождение капчи.\n" +
              "• Если решить её автоматически не получится, приложение запросит ручное подтверждение в WebView.";
-    } else if (mode === "vkcalls") {
+    } else if (mode === "vkcalls" || mode === "calls") {
       title = "Режим «Авто»";
       text = "• Получение TURN-сессий напрямую через протокол и гостевую цепочку VK Calls.\n" +
              "• Обычно позволяет работать без капчи.\n" +
@@ -1051,7 +1050,11 @@
       icon: "CheckCircle",
       fullWidth: true,
       onClick: function () {
-        showVkTokenRevokeDialog();
+        if (window.Dialogs && window.Dialogs.showVkAccountDialog) {
+          window.Dialogs.showVkAccountDialog();
+        } else {
+          showVkTokenRevokeDialog();
+        }
       }
     });
     hashesActionWrap.appendChild(activeSessionBtn);
@@ -1090,7 +1093,6 @@
         return null;
       },
       onTitleInfo: function () { showHashModeInfoDialog(null); },
-      onInfo: function (m) { showHashModeInfoDialog(m); },
       onSelected: function (mode) {
         var prof = window.App.profile() || {};
         var curAuth = prof.vk_auth_mode || "vkcalls";
@@ -1144,7 +1146,6 @@
         return null;
       },
       onTitleInfo: function () { showWorkModeInfoDialog(null); },
-      onInfo: function (m) { showWorkModeInfoDialog(m); },
       onSelected: function (mode) {
         var prof = window.App.profile() || {};
         var curAuth = prof.vk_auth_mode || "vkcalls";
@@ -1173,6 +1174,13 @@
       }
     });
     tunnelCard.appendChild(workModeDropdown);
+    var workModeHint = document.createElement("div");
+    workModeHint.className = "body-small";
+    workModeHint.textContent = "Анонимные звонки отключены VK (код 960) — выберите «Авто ВК» и войдите в аккаунт VK.";
+    workModeHint.style.color = "var(--md-sys-color-error)";
+    workModeHint.style.lineHeight = "16px";
+    workModeHint.style.marginTop = "-4px";
+    tunnelCard.appendChild(workModeHint);
 
     var srtpModeDropdown = window.UI.dropdown({
       title: "Режим SRTP",
@@ -1210,7 +1218,6 @@
         return null;
       },
       onTitleInfo: function () { showTurnTransportInfoDialog(null); },
-      onInfo: function (m) { showTurnTransportInfoDialog(m); },
       onSelected: function (transport) {
         var prof = window.App.profile() || {};
         var cur = prof.turn_transport || "udp";
@@ -1484,6 +1491,7 @@
       // 8. Work Mode
       var authMode = p.vk_auth_mode || "vkcalls";
       workModeDropdown.setSelectedKey(authMode);
+      workModeHint.style.display = authMode === "auto_js" ? "none" : "block";
 
       // 9. Captcha section visibility
       if (authMode === "legacy") {

@@ -182,6 +182,13 @@ fn vk_request(
     let mut response = agent
         .post(&url)
         .header("Authorization", &format!("Bearer {token}"))
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        .header("Accept", "*/*")
+        .header("Origin", "https://vk.com")
+        .header("Referer", "https://vk.com/")
         .send_form(form_params)
         .map_err(|e| e.to_string())?;
 

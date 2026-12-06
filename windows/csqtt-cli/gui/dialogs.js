@@ -166,7 +166,7 @@
         border: "1px solid var(--md-sys-color-outline-variant)",
         backgroundColor: "var(--md-sys-color-surface-variant)",
         color: "var(--md-sys-color-on-surface)",
-        resize: "vertical"
+        resize: "none"
       }
     });
     importPane.appendChild(importTextarea);
@@ -300,8 +300,19 @@
   // VK Login / Logout / Account Dialogs (mirroring VkAuthDialog.kt & vk_auth.rs)
   // ---------------------------------------------------------------------------
 
-  function showVkLoginDialog() {
-    var isRunning = true;
+  var VK_OAUTH_AUTH_URL =
+    "https://oauth.vk.ru/authorize" +
+    "?client_id=7793118" +
+    "&scope=1073737727" +
+    "&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html" +
+    "&display=page" +
+    "&response_type=token" +
+    "&revoke=1" +
+    "&v=5.199";
+
+  function showVkLoginDialog(initialMode) {
+    var activeMode = (initialMode === "manual") ? "manual" : "auto";
+    var isRunning = false;
     var procHandle = null;
     var isClosed = false;
 
@@ -309,21 +320,45 @@
       style: {
         display: "flex",
         flexDirection: "column",
+        alignItems: "stretch",
+        gap: "12px",
+        padding: "4px",
+        minWidth: "300px",
+        maxWidth: "440px"
+      }
+    });
+
+    var modeSeg = window.UI.segmented({
+      options: [
+        { key: "auto", label: "Автоматически" },
+        { key: "manual", label: "Свой браузер" }
+      ],
+      selected: activeMode,
+      onSelected: function (key) {
+        if (activeMode === key) return;
+        activeMode = key;
+        updateModeViews();
+      }
+    });
+    container.appendChild(modeSeg);
+
+    // --- Auto Mode Pane (Variant B: system Edge/Chrome via CDP) ---
+    var autoPane = window.UI.h("div", {
+      style: {
+        display: "flex",
+        flexDirection: "column",
         alignItems: "center",
         textAlign: "center",
-        gap: "14px",
-        padding: "8px 4px",
-        minWidth: "280px",
-        maxWidth: "420px"
+        gap: "12px"
       }
     });
 
     var headerNote = window.UI.h("p", {
       className: "body-small text-muted",
       style: { lineHeight: "18px" },
-      text: "Войдите любым способом, затем токен будет получен автоматически."
+      text: "Откроется окно системного браузера (Edge/Chrome). Войдите в VK — токен сохранится автоматически."
     });
-    container.appendChild(headerNote);
+    autoPane.appendChild(headerNote);
 
     var statusCard = window.UI.h("div", {
       style: {
@@ -332,7 +367,7 @@
         alignItems: "center",
         justifyContent: "center",
         gap: "12px",
-        padding: "24px 16px",
+        padding: "22px 16px",
         width: "100%",
         borderRadius: "16px",
         backgroundColor: "var(--md-sys-color-surface-variant)"
@@ -348,8 +383,6 @@
         height: "48px"
       }
     });
-    var spinner = window.UI.h("div", { className: "m3-spinner" });
-    indicatorWrap.appendChild(spinner);
     statusCard.appendChild(indicatorWrap);
 
     var statusTitle = window.UI.h("span", {
@@ -361,14 +394,334 @@
 
     var stepDesc = window.UI.h("span", {
       className: "body-small text-muted",
-      style: { minHeight: "18px" },
+      style: { minHeight: "18px", wordBreak: "break-word" },
       text: "Открытие окна браузера…"
     });
     statusCard.appendChild(stepDesc);
 
-    container.appendChild(statusCard);
+    autoPane.appendChild(statusCard);
+    container.appendChild(autoPane);
 
-    var outputLogs = [];
+    // --- Manual Mode Pane (Variant C: user's own browser + paste URL/token) ---
+    var manualPane = window.UI.h("div", {
+      style: {
+        display: "none",
+        flexDirection: "column",
+        gap: "10px",
+        textAlign: "left"
+      }
+    });
+
+    var manualSteps = window.UI.h("p", {
+      className: "body-small text-muted",
+      style: { lineHeight: "18px" },
+      text: "1. Откройте VK в своём обычном браузере и нажмите «Продолжить».\n2. Скопируйте адрес открывшейся страницы (blank.html#access_token=...) и вставьте ниже."
+    });
+    manualSteps.style.whiteSpace = "pre-line";
+    manualPane.appendChild(manualSteps);
+
+    var openBrowserBtn = window.UI.button({
+      text: "Открыть VK в моём браузере",
+      icon: "Login",
+      variant: "outlined",
+      fullWidth: true,
+      onClick: function () {
+        window.csqtt.openUrl(VK_OAUTH_AUTH_URL).catch(function (err) {
+          window.UI.toast("Не удалось открыть браузер: " + (err.message || err));
+        });
+      }
+    });
+    manualPane.appendChild(openBrowserBtn);
+
+    var tokenInput = window.UI.h("textarea", {
+      className: "m3-field-input",
+      attrs: {
+        placeholder: "https://oauth.vk.ru/blank.html#access_token=… или сам токен",
+        spellcheck: "false"
+      },
+      style: {
+        width: "100%",
+        height: "92px",
+        fontFamily: "var(--font-mono)",
+        fontSize: "12px",
+        lineHeight: "16px",
+        padding: "10px",
+        borderRadius: "12px",
+        border: "1px solid var(--md-sys-color-outline-variant)",
+        backgroundColor: "var(--md-sys-color-surface-variant)",
+        color: "var(--md-sys-color-on-surface)",
+        resize: "none"
+      }
+    });
+    manualPane.appendChild(tokenInput);
+
+    var manualError = window.UI.h("div", {
+      className: "body-small",
+      style: {
+        color: "var(--md-sys-color-error)",
+        display: "none",
+        lineHeight: "16px"
+      }
+    });
+    manualPane.appendChild(manualError);
+
+    var manualActionsRow = window.UI.h("div", {
+      style: { display: "flex", gap: "8px", width: "100%" }
+    });
+
+    var pasteTokenBtn = window.UI.button({
+      text: "Из буфера",
+      icon: "ContentCopy",
+      variant: "outlined",
+      className: "compact",
+      onClick: function () {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then(function (text) {
+            if (isClosed) return;
+            if (text && text.trim()) {
+              tokenInput.value = text.trim();
+              manualError.style.display = "none";
+              window.UI.toast("Вставлено из буфера ✓");
+            } else {
+              window.UI.toast("Буфер обмена пуст");
+            }
+          }).catch(function () {
+            if (!isClosed) window.UI.toast("Не удалось прочитать буфер обмена");
+          });
+        } else {
+          tokenInput.focus();
+        }
+      }
+    });
+    pasteTokenBtn.style.flex = "1";
+    manualActionsRow.appendChild(pasteTokenBtn);
+
+    var saveTokenBtn = window.UI.button({
+      text: "Сохранить токен",
+      variant: "filled",
+      className: "compact",
+      onClick: function () {
+        var raw = (tokenInput.value || "").trim();
+        if (!raw) {
+          manualError.textContent = "Вставьте ссылку blank.html#access_token=... или токен VK.";
+          manualError.style.display = "block";
+          return;
+        }
+        manualError.style.display = "none";
+        saveTokenBtn.disabled = true;
+        stopRunningProc();
+
+        var manualLogs = [];
+        var handle = window.csqtt.runSelf(["vk-login", "--token", raw], {
+          onOutput: function (chunk) {
+            if (chunk) manualLogs.push(chunk);
+          }
+        });
+        procHandle = handle;
+        handle.done.then(
+          function (res) {
+            if (isClosed) return;
+            procHandle = null;
+            saveTokenBtn.disabled = false;
+            var code = res && res.code !== undefined ? res.code : 0;
+            var fullLog = manualLogs.join("").trim();
+            if (code === 0) {
+              showSuccessState(fullLog);
+            } else {
+              manualError.textContent = fullLog || "Не удалось сохранить токен VK.";
+              manualError.style.display = "block";
+            }
+          },
+          function (err) {
+            if (isClosed) return;
+            procHandle = null;
+            saveTokenBtn.disabled = false;
+            manualError.textContent = (err && err.message) || String(err);
+            manualError.style.display = "block";
+          }
+        );
+      }
+    });
+    saveTokenBtn.style.flex = "1";
+    manualActionsRow.appendChild(saveTokenBtn);
+    manualPane.appendChild(manualActionsRow);
+
+    container.appendChild(manualPane);
+
+    function stopRunningProc() {
+      isRunning = false;
+      if (procHandle && procHandle.kill) {
+        try {
+          procHandle.kill();
+        } catch (e) {}
+      }
+      procHandle = null;
+    }
+
+    function setDialogActions(buttons) {
+      var actionsContainer = dlg.el.querySelector(".dialog-actions");
+      if (!actionsContainer) return;
+      actionsContainer.innerHTML = "";
+      buttons.forEach(function (btn) {
+        actionsContainer.appendChild(btn);
+      });
+    }
+
+    function showSuccessState(fullLog) {
+      stopRunningProc();
+      modeSeg.style.display = "none";
+      headerNote.style.display = "none";
+      manualPane.style.display = "none";
+      autoPane.style.display = "flex";
+      indicatorWrap.innerHTML = "";
+      indicatorWrap.appendChild(
+        window.Icons.el("CheckCircle", 40, { fill: "var(--extended-success, #356A4C)" })
+      );
+      statusTitle.textContent = "Авторизация успешна ✓";
+      statusTitle.style.color = "var(--md-sys-color-primary)";
+
+      var idMatch = fullLog.match(/\b\d{5,12}\b/);
+      stepDesc.textContent = idMatch
+        ? "Пользователь ID: " + idMatch[0]
+        : "Токен успешно получен и сохранён";
+
+      window.UI.toast("VK access token сохранён ✓");
+      if (window.App && window.App.refreshSettings) {
+        window.App.refreshSettings();
+      }
+
+      setDialogActions([
+        window.UI.button({
+          text: "Готово",
+          variant: "filled",
+          onClick: function () { dlg.close(); }
+        })
+      ]);
+    }
+
+    function startAutoLogin() {
+      stopRunningProc();
+      isRunning = true;
+      var outputLogs = [];
+
+      headerNote.style.display = "";
+      indicatorWrap.innerHTML = "";
+      indicatorWrap.appendChild(window.UI.h("div", { className: "m3-spinner" }));
+      statusTitle.textContent = "Запуск авторизации VK…";
+      statusTitle.style.color = "";
+      stepDesc.textContent = "Открытие окна браузера…";
+
+      setDialogActions([
+        window.UI.button({
+          text: "Отмена",
+          variant: "text",
+          onClick: function () { dlg.close(); }
+        })
+      ]);
+
+      try {
+        var handle = window.csqtt.runSelf(["vk-login"], {
+          onOutput: function (chunk) {
+            if (isClosed || activeMode !== "auto" || !chunk) return;
+            outputLogs.push(chunk);
+            var text = String(chunk).trim();
+            var lines = text.split(/[\r\n]+/).filter(function (l) { return l.trim().length > 0; });
+            var lastLine = lines.length > 0 ? lines[lines.length - 1].trim() : text;
+
+            if (lastLine) {
+              stepDesc.textContent = lastLine;
+              if (lastLine.indexOf("Токен VK получен") !== -1) {
+                statusTitle.textContent = "Сохранение токена VK…";
+              } else if (lastLine.indexOf("Активация сессии") !== -1) {
+                statusTitle.textContent = "Повторный запрос токена…";
+              } else if (lastLine.indexOf("Войдите в VK") !== -1) {
+                statusTitle.textContent = "Ожидание входа в VK…";
+              }
+            }
+          }
+        });
+        procHandle = handle;
+
+        handle.done.then(
+          function (res) {
+            if (isClosed || activeMode !== "auto") return;
+            procHandle = null;
+            isRunning = false;
+            var code = res && res.code !== undefined ? res.code : 0;
+            var fullLog = outputLogs.join("").trim();
+
+            if (code === 0) {
+              showSuccessState(fullLog);
+            } else {
+              headerNote.style.display = "none";
+              indicatorWrap.innerHTML = "";
+              indicatorWrap.appendChild(window.Icons.el("Close", 36, { fill: "var(--md-sys-color-error)" }));
+              statusTitle.textContent = "Авторизация не завершена";
+              statusTitle.style.color = "var(--md-sys-color-error)";
+              stepDesc.textContent = fullLog || "Окно браузера было закрыто.";
+
+              setDialogActions([
+                window.UI.button({
+                  text: "Закрыть",
+                  variant: "text",
+                  onClick: function () { dlg.close(); }
+                }),
+                window.UI.button({
+                  text: "Свой браузер",
+                  variant: "outlined",
+                  onClick: function () {
+                    activeMode = "manual";
+                    if (modeSeg && modeSeg.setSelected) {
+                      modeSeg.setSelected("manual");
+                    }
+                    updateModeViews();
+                  }
+                }),
+                window.UI.button({
+                  text: "Повторить",
+                  variant: "filled",
+                  onClick: function () { startAutoLogin(); }
+                })
+              ]);
+            }
+          },
+          function (err) {
+            if (isClosed || activeMode !== "auto") return;
+            procHandle = null;
+            isRunning = false;
+            headerNote.style.display = "none";
+            indicatorWrap.innerHTML = "";
+            indicatorWrap.appendChild(window.Icons.el("Close", 36, { fill: "var(--md-sys-color-error)" }));
+            statusTitle.textContent = "Ошибка авторизации";
+            statusTitle.style.color = "var(--md-sys-color-error)";
+            stepDesc.textContent = (err && err.message) || String(err);
+          }
+        );
+      } catch (e) {
+        isRunning = false;
+        window.UI.toast("Ошибка запуска процесса VK: " + (e.message || e));
+        dlg.close();
+      }
+    }
+
+    function updateModeViews() {
+      if (activeMode === "auto") {
+        autoPane.style.display = "flex";
+        manualPane.style.display = "none";
+        startAutoLogin();
+      } else {
+        stopRunningProc();
+        autoPane.style.display = "none";
+        manualPane.style.display = "flex";
+        setDialogActions([
+          window.UI.button({
+            text: "Закрыть",
+            variant: "text",
+            onClick: function () { dlg.close(); }
+          })
+        ]);
+      }
+    }
 
     var dlg = window.UI.dialog({
       title: "Вход в аккаунт ВК",
@@ -384,113 +737,11 @@
       ],
       onClose: function () {
         isClosed = true;
-        isRunning = false;
-        if (procHandle && procHandle.kill) {
-          try {
-            procHandle.kill();
-          } catch (e) {}
-        }
-        procHandle = null;
+        stopRunningProc();
       }
     });
 
-    try {
-      procHandle = window.csqtt.runSelf(["vk-login"], {
-        onOutput: function (chunk) {
-          if (isClosed || !chunk) return;
-          outputLogs.push(chunk);
-          var text = String(chunk).trim();
-          var lines = text.split(/[\r\n]+/).filter(function (l) { return l.trim().length > 0; });
-          var lastLine = lines.length > 0 ? lines[lines.length - 1].trim() : text;
-
-          if (lastLine) {
-            stepDesc.textContent = lastLine;
-            if (lastLine.indexOf("Получение токена") !== -1) {
-              statusTitle.textContent = "Получение токена VK…";
-            } else if (lastLine.indexOf("Повторная авторизация") !== -1) {
-              statusTitle.textContent = "Повторная попытка авторизации…";
-            }
-          }
-        }
-      });
-
-      procHandle.done.then(
-        function (res) {
-          if (isClosed) return;
-          isRunning = false;
-          var code = res && res.code !== undefined ? res.code : 0;
-          var fullLog = outputLogs.join("").trim();
-
-          if (code === 0) {
-            indicatorWrap.innerHTML = "";
-            indicatorWrap.appendChild(window.Icons.el("CheckCircle", 40, { fill: "var(--extended-success, #356A4C)" }));
-            statusTitle.textContent = "Авторизация успешна ✓";
-            statusTitle.style.color = "var(--md-sys-color-primary)";
-
-            var idMatch = fullLog.match(/\b\d{5,12}\b/);
-            var userIdText = idMatch ? "Пользователь ID: " + idMatch[0] : "Токен успешно получен и сохранён";
-            stepDesc.textContent = userIdText;
-
-            window.UI.toast("Вечный VK access token сохранен ✓");
-            if (window.App && window.App.refreshSettings) {
-              window.App.refreshSettings();
-            }
-
-            // Replace actions with "Готово" button
-            var actionsContainer = dlg.el.querySelector(".dialog-actions");
-            if (actionsContainer) {
-              actionsContainer.innerHTML = "";
-              var doneBtn = window.UI.button({
-                text: "Готово",
-                variant: "filled",
-                onClick: function () { dlg.close(); }
-              });
-              actionsContainer.appendChild(doneBtn);
-            }
-          } else {
-            indicatorWrap.innerHTML = "";
-            indicatorWrap.appendChild(window.Icons.el("Close", 36, { fill: "var(--md-sys-color-error)" }));
-            statusTitle.textContent = "Авторизация отменена";
-            statusTitle.style.color = "var(--md-sys-color-error)";
-            stepDesc.textContent = fullLog || "Окно авторизации было закрыто.";
-
-            var actContainer = dlg.el.querySelector(".dialog-actions");
-            if (actContainer) {
-              actContainer.innerHTML = "";
-              var retryBtn = window.UI.button({
-                text: "Повторить",
-                variant: "filled",
-                onClick: function () {
-                  dlg.close();
-                  showVkLoginDialog();
-                }
-              });
-              var closeBtn = window.UI.button({
-                text: "Закрыть",
-                variant: "text",
-                onClick: function () { dlg.close(); }
-              });
-              actContainer.appendChild(closeBtn);
-              actContainer.appendChild(retryBtn);
-            }
-          }
-        },
-        function (err) {
-          if (isClosed) return;
-          isRunning = false;
-          indicatorWrap.innerHTML = "";
-          indicatorWrap.appendChild(window.Icons.el("Close", 36, { fill: "var(--md-sys-color-error)" }));
-          statusTitle.textContent = "Ошибка авторизации";
-          statusTitle.style.color = "var(--md-sys-color-error)";
-          stepDesc.textContent = (err && err.message) || String(err);
-        }
-      );
-    } catch (e) {
-      isRunning = false;
-      window.UI.toast("Ошибка запуска процесса VK: " + (e.message || e));
-      dlg.close();
-    }
-
+    updateModeViews();
     return dlg;
   }
 
@@ -562,7 +813,7 @@
     userBox.appendChild(window.Icons.el("Login", 20));
     var userText = window.UI.h("span", {
       className: "label-large text-primary",
-      text: "ID пользователя: " + userId
+      text: userId === "active" ? "Сессия VK активна" : "ID пользователя: " + userId
     });
     userBox.appendChild(userText);
     content.appendChild(userBox);

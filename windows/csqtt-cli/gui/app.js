@@ -633,22 +633,6 @@
       });
       content.appendChild(themeDropdown);
 
-      // Auto-pause Wi-Fi
-      var autoPauseRow = window.UI.settingRow({
-        title: "Автопауза при Wi-Fi",
-        description: "Приостанавливать туннель при подключении к Wi-Fi",
-        checked: !!state.settings.auto_pause_on_wifi,
-        onCheckedChange: function (checked) {
-          saveSettings(function (s) {
-            s.auto_pause_on_wifi = checked;
-          });
-        },
-        onInfoClick: function () {
-          window.UI.infoDialog("Автопауза при Wi-Fi", "Позволяет временно отключать VPN при нахождении в доверенной домашней или рабочей сети Wi-Fi.");
-        }
-      });
-      content.appendChild(autoPauseRow);
-
       // Show logs in link mode
       if (prof && prof.csqtt_link_mode) {
         var showLogsRow = window.UI.settingRow({

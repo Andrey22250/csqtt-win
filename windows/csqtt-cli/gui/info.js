@@ -233,13 +233,6 @@
     logoWrap.appendChild(window.Icons.el("CsqttLogo", 46));
     heroCard.appendChild(logoWrap);
 
-    var title = window.UI.h("div", {
-      className: "title-large",
-      style: { fontWeight: "bold", letterSpacing: "0.5px" },
-      text: "CSQTT"
-    });
-    heroCard.appendChild(title);
-
     var subtitle = window.UI.h("div", {
       className: "body-small text-muted",
       text: "Клиент VPN для Windows на базе WebRTC"
@@ -272,42 +265,11 @@
       style: {
         textAlign: "center",
         lineHeight: "20px",
-        marginBottom: "12px",
         maxWidth: "360px"
       },
       text: "Спасибо amurcanov — автору оригинального csqtt"
     });
     heroCard.appendChild(thanksLine);
-
-    var heroButtons = window.UI.h("div", {
-      style: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "10px",
-        width: "100%",
-        maxWidth: "360px"
-      }
-    });
-
-    var tgBtn = window.UI.button({
-      text: "Telegram канал — скоро",
-      icon: "Link",
-      variant: "outlined",
-      fullWidth: true,
-      enabled: false
-    });
-    heroButtons.appendChild(tgBtn);
-
-    var supportBtn = window.UI.button({
-      text: "Поддержка — скоро",
-      icon: "HelpOutline",
-      variant: "outlined",
-      fullWidth: true,
-      enabled: false
-    });
-    heroButtons.appendChild(supportBtn);
-
-    heroCard.appendChild(heroButtons);
     container.appendChild(heroCard);
 
     // Initial expanded state from settings

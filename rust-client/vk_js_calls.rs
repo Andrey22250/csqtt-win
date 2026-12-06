@@ -79,7 +79,7 @@ pub async fn start(
         .build()
         .context("инициализация браузерного HTTP-клиента")?;
     let access_token = bootstrap.token;
-    let device_id = Uuid::new_v4().to_string();
+    let device_id = load_or_create_device_id();
     let creator_session = open_account_session(&client, &access_token, &device_id).await?;
     let api_url = creator_session.api_url;
     let session_key = creator_session.session_key;
@@ -276,6 +276,30 @@ async fn open_account_session(
         api_url,
         session_key: required_string(&login, "session_key")?.to_owned(),
     })
+}
+
+fn load_or_create_device_id_at(path: &std::path::Path) -> String {
+    if let Ok(raw) = std::fs::read_to_string(path) {
+        let trimmed = raw.trim();
+        if Uuid::parse_str(trimmed).is_ok() {
+            return trimmed.to_string();
+        }
+    }
+    let id = Uuid::new_v4().to_string();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, &id);
+    id
+}
+
+fn load_or_create_device_id() -> String {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let path = base.join("csqtt-win").join("vk_device_id");
+    load_or_create_device_id_at(&path)
 }
 
 fn credential_fingerprint(credentials: &TurnCredentials) -> [u8; 32] {
@@ -641,5 +665,19 @@ mod tests {
             credential_fingerprint(&credentials),
             credential_fingerprint(&changed)
         );
+    }
+
+    #[test]
+    fn persistent_device_id_is_reused() {
+        let path = std::env::temp_dir().join(format!(
+            "csqtt-device-id-test-{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let first = load_or_create_device_id_at(&path);
+        assert!(Uuid::parse_str(&first).is_ok());
+        let second = load_or_create_device_id_at(&path);
+        assert_eq!(first, second);
+        let _ = std::fs::remove_file(&path);
     }
 }

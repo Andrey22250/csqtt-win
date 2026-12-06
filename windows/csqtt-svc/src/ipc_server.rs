@@ -708,7 +708,8 @@ mod tests {
         match resp {
             Response::Hello { version, service_version } => {
                 assert_eq!(version, PROTOCOL_VERSION);
-                assert_eq!(service_version, "0.1.1");
+                assert_eq!(service_version, env!("CARGO_PKG_VERSION"));
+                assert!(!service_version.is_empty());
             }
             _ => panic!("unexpected response"),
         }

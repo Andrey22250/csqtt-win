@@ -113,6 +113,21 @@
     });
   }
 
+  function createRefreshIcon(size) {
+    var SVG_NS = "http://www.w3.org/2000/svg";
+    var s = size || 24;
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", String(s));
+    svg.setAttribute("height", String(s));
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z");
+    svg.appendChild(path);
+    return svg;
+  }
+
   function computePanelUrl(host, webPort, secretUuid) {
     var h = (host || "").trim() || "IP";
     var p = webPort || DEFAULT_WEB_PORT;
@@ -1130,7 +1145,7 @@
     });
 
     var regenUuidBtn = window.UI.iconButton({
-      icon: "ImportExport",
+      icon: createRefreshIcon(24),
       title: "Перегенерировать секретный UUID",
       onClick: function (e) {
         e.stopPropagation();
@@ -1172,6 +1187,7 @@
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
+        gap: "12px",
         width: "100%",
         cursor: "pointer"
       }
@@ -1179,7 +1195,13 @@
     authRow.addEventListener("click", showAuthorizationDialog);
 
     var authLeft = window.UI.h("div", {
-      style: { display: "flex", flexDirection: "column", gap: "2px" }
+      style: {
+        display: "flex",
+        flexDirection: "column",
+        gap: "2px",
+        flex: "1",
+        minWidth: "0"
+      }
     });
     var authTitle = window.UI.h("div", {
       style: { fontSize: "15px", fontWeight: "600", color: "var(--md-sys-color-on-surface)" },
@@ -1189,23 +1211,28 @@
       style: { fontSize: "12px", color: "var(--md-sys-color-on-surface-variant)" },
       text: "Пароль туннеля (16 символов) и доступ к web-панели"
     });
-    authLeft.appendChild(authTitle);
-    authLeft.appendChild(authDesc);
-
-    var authRight = window.UI.h("div", {
-      style: { display: "flex", alignItems: "center", gap: "8px" }
-    });
     authStatusBadge = window.UI.h("span", {
       style: {
+        display: "inline-block",
+        alignSelf: "flex-start",
+        marginTop: "6px",
         fontSize: "11px",
         fontWeight: "700",
         padding: "3px 8px",
         borderRadius: "var(--shape-pill)",
-        letterSpacing: "0.4px"
+        letterSpacing: "0.4px",
+        whiteSpace: "nowrap"
       }
     });
     updateAuthStatusBadge();
-    authRight.appendChild(authStatusBadge);
+
+    authLeft.appendChild(authTitle);
+    authLeft.appendChild(authDesc);
+    authLeft.appendChild(authStatusBadge);
+
+    var authRight = window.UI.h("div", {
+      style: { display: "flex", alignItems: "center", flexShrink: "0" }
+    });
 
     var authEditBtn = window.UI.button({
       text: "Изменить",

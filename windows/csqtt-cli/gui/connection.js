@@ -318,12 +318,23 @@
           });
           configContent.appendChild(hashesBtn);
         } else {
+          var hasVkSession = !!(prof && prof.vk_access_token_user_id);
           var vkAuthBtn = window.UI.button({
-            text: "Вход VK (токен авторизации)",
-            icon: "Login",
-            variant: "outlined",
+            text: hasVkSession ? "Сессия VK активна" : "Вход VK",
+            icon: hasVkSession ? "CheckCircle" : "Login",
+            variant: hasVkSession ? "outlined" : "filled",
             fullWidth: true,
-            onClick: showVkTokenDialog
+            onClick: function () {
+              if (hasVkSession) {
+                if (window.Dialogs && window.Dialogs.showVkAccountDialog) {
+                  window.Dialogs.showVkAccountDialog();
+                }
+              } else if (window.Dialogs) {
+                if (window.Dialogs.showVkLoginDialog) window.Dialogs.showVkLoginDialog();
+              } else {
+                showVkTokenDialog();
+              }
+            }
           });
           configContent.appendChild(vkAuthBtn);
         }
@@ -347,7 +358,10 @@
           onSelected: function (mode) {
             window.App.saveSettings(function (s) {
               var p = s.profiles[s.active_profile || 0];
-              if (p) p.vk_hash_mode = mode;
+            if (p) {
+              p.vk_hash_mode = mode;
+              if (mode === "auto_api" || mode === "auto_js") p.vk_auth_mode = "auto_js";
+            }
             });
           }
         });
@@ -389,6 +403,14 @@
         }
       });
       configContent.appendChild(authModeDropdown);
+      var authModeHint = document.createElement("div");
+      authModeHint.className = "body-small";
+      authModeHint.textContent = "Анонимные звонки отключены VK (код 960) — выберите «Авто ВК» и войдите в аккаунт VK.";
+      authModeHint.style.color = "var(--md-sys-color-error)";
+      authModeHint.style.lineHeight = "16px";
+      authModeHint.style.marginTop = "-4px";
+      authModeHint.style.display = prof.vk_auth_mode === "auto_js" ? "none" : "block";
+      configContent.appendChild(authModeHint);
 
       // Dropdown: SRTP Mode
       var srtpDropdown = window.UI.dropdown({

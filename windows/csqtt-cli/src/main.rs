@@ -28,7 +28,7 @@ pub enum Command {
     AppsList,
     AppsAdd { exe: String },
     AppsRemove { exe: String },
-    VkLogin,
+    VkLogin { token: Option<String> },
     VkLogout,
     CaptchaWindow { payload: String },
     Tray,
@@ -176,10 +176,15 @@ pub fn parse_command<T: AsRef<str>>(args: &[T]) -> anyhow::Result<Command> {
             }
         }
         "vk-login" => {
-            if args.len() > 1 {
-                anyhow::bail!("Неожиданный аргумент для vk-login: '{}'", args[1].as_ref());
+            if args.len() == 1 {
+                Ok(Command::VkLogin { token: None })
+            } else if args.len() == 3 && args[1].as_ref() == "--token" {
+                Ok(Command::VkLogin {
+                    token: Some(args[2].as_ref().to_string()),
+                })
+            } else {
+                anyhow::bail!("Использование: csqtt vk-login [--token <url-или-токен>]");
             }
-            Ok(Command::VkLogin)
         }
         "vk-logout" => {
             if args.len() > 1 {
@@ -295,6 +300,20 @@ async fn send_and_expect_response(client: &mut Client, req: &Request) -> anyhow:
         Some(r) => Ok(r),
         None => anyhow::bail!("Служба csqtt-svc закрыла соединение без ответа"),
     }
+}
+
+async fn set_vk_user_id(client: &mut Client, user_id: &str) -> anyhow::Result<()> {
+    let resp = send_and_expect_response(client, &Request::GetSettings).await?;
+    let mut settings: Settings = match resp {
+        Response::Settings { settings } => serde_json::from_value(settings)
+            .map_err(|e| anyhow::anyhow!("Не удалось разобрать настройки службы: {e}"))?,
+        other => anyhow::bail!("Неожиданный ответ службы на запрос настроек: {other:?}"),
+    };
+    settings.current_profile_mut().vk_access_token_user_id = user_id.to_string();
+    let new_val = serde_json::to_value(&settings)
+        .map_err(|e| anyhow::anyhow!("Не удалось сериализовать настройки: {e}"))?;
+    send_and_expect_response(client, &Request::SetSettings { settings: new_val }).await?;
+    Ok(())
 }
 
 async fn handle_connect() -> anyhow::Result<()> {
@@ -738,10 +757,14 @@ async fn handle_apps_remove(exe: String) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn handle_vk_login() -> anyhow::Result<()> {
-    let payload = vk_auth::login(&mut |step| {
-        eprintln!("{step}");
-    }).map_err(|e| anyhow::anyhow!("{e}"))?;
+async fn handle_vk_login(manual_token: Option<String>) -> anyhow::Result<()> {
+    let payload = match manual_token {
+        Some(raw) => vk_auth::parse_manual_token_input(&raw).map_err(|e| anyhow::anyhow!("{e}"))?,
+        None => vk_auth::login(&mut |step| {
+            eprintln!("{step}");
+        })
+        .map_err(|e| anyhow::anyhow!("{e}"))?,
+    };
 
     let mut client = connect_client().await?;
     let key = SecretKey::VkAccessToken.storage_name().to_string();
@@ -755,7 +778,9 @@ async fn handle_vk_login() -> anyhow::Result<()> {
 
     match resp {
         Response::Ok => {
-            println!("{}", payload.user_id);
+            let session_id = if payload.user_id.trim().is_empty() { "active" } else { payload.user_id.trim() };
+            set_vk_user_id(&mut client, session_id).await?;
+            println!("{session_id}");
             Ok(())
         }
         Response::Error { message } => anyhow::bail!("{message}"),
@@ -778,6 +803,7 @@ async fn handle_vk_logout() -> anyhow::Result<()> {
 
     match resp {
         Response::Ok => {
+            set_vk_user_id(&mut client, "").await?;
             println!("Сессия VK успешно сброшена");
             Ok(())
         }
@@ -801,7 +827,7 @@ async fn run_async_command(cmd: Command) -> anyhow::Result<()> {
         Command::AppsList => handle_apps_list().await,
         Command::AppsAdd { exe } => handle_apps_add(exe).await,
         Command::AppsRemove { exe } => handle_apps_remove(exe).await,
-        Command::VkLogin => handle_vk_login().await,
+        Command::VkLogin { token } => handle_vk_login(token).await,
         Command::VkLogout => handle_vk_logout().await,
         Command::Deploy(args) => deploy_cmd::handle_deploy(args).await,
         Command::Undeploy(args) => deploy_cmd::handle_undeploy(args).await,
@@ -1166,8 +1192,18 @@ mod tests {
 
     #[test]
     fn test_parse_vk_commands() {
-        assert_eq!(parse_command(&["vk-login"]).unwrap(), Command::VkLogin);
+        assert_eq!(
+            parse_command(&["vk-login"]).unwrap(),
+            Command::VkLogin { token: None }
+        );
+        assert_eq!(
+            parse_command(&["vk-login", "--token", "vk1.a.test_token_1234567890"]).unwrap(),
+            Command::VkLogin {
+                token: Some("vk1.a.test_token_1234567890".into())
+            }
+        );
         assert!(parse_command(&["vk-login", "extra"]).is_err());
+        assert!(parse_command(&["vk-login", "--token"]).is_err());
         assert_eq!(parse_command(&["vk-logout"]).unwrap(), Command::VkLogout);
         assert!(parse_command(&["vk-logout", "extra"]).is_err());
     }

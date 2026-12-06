@@ -49,6 +49,12 @@ pub enum VkHashCheck {
 
 impl std::fmt::Display for CallUnavailable {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.code == 960 {
+            return write!(
+                formatter,
+                "VK отключил анонимные звонки (error_code=960). Переключите режим кредов на «Авто ВК» и войдите в аккаунт VK."
+            );
+        }
         if self.message.is_empty() {
             write!(
                 formatter,
@@ -216,21 +222,36 @@ impl VkAuth {
             .into());
         }
         if self.mode.as_ref() == "vkcalls" {
-            match self.vk_calls_with_retries(link, stream_id).await {
-                Ok(credentials) => return Ok(credentials),
-                Err(error) if error.downcast_ref::<CallUnavailable>().is_some() => {
-                    return Err(error);
-                }
-                Err(error) if error.downcast_ref::<VkRateLimitError>().is_some() => {
-                    return Err(error);
-                }
-                Err(error) => {
-                    if is_network_or_dns_error(&error) {
+            // Режим «Звонки» не использует капчу: fallback на auto-captcha здесь вреден
+            // (солвер ловит BOT/ERROR_LIMIT). При антифлуде VK крутим звонки с растущим
+            // бэкоффом, пока группа не получит креды.
+            let mut round: u32 = 0;
+            loop {
+                match self.vk_calls_with_retries(link, stream_id).await {
+                    Ok(credentials) => return Ok(credentials),
+                    Err(error) if error.downcast_ref::<CallUnavailable>().is_some() => {
                         return Err(error);
                     }
-                    crate::log_error!(
-                        "[STREAM {stream_id}] [VK Auth] VK Calls path failed after 2 attempts ({error}), falling back to auto captcha"
-                    );
+                    Err(error) if error.downcast_ref::<VkRateLimitError>().is_some() => {
+                        return Err(error);
+                    }
+                    Err(error) => {
+                        if is_network_or_dns_error(&error) {
+                            return Err(error);
+                        }
+                        round += 1;
+                        let base = match round {
+                            1 => 1_000,
+                            2 => 2_000,
+                            3 => 4_000,
+                            4 => 8_000,
+                            _ => 15_000,
+                        };
+                        crate::log_error!(
+                            "[STREAM {stream_id}] [VK Auth] Звонки не прошли ({error:#}) · повтор #{round} через {base}мс"
+                        );
+                        random_delay(base, base + 750).await;
+                    }
                 }
             }
         } else {
@@ -898,7 +919,7 @@ fn check_fatal_call(response: &Value) -> Result<()> {
 }
 
 fn is_fatal_call_code(code: i64) -> bool {
-    code == 951 || code == 954 || (9000..=9999).contains(&code)
+    code == 951 || code == 954 || code == 960 || (9000..=9999).contains(&code)
 }
 
 fn is_fatal_call_error(code: i64, message: &str) -> bool {
@@ -906,6 +927,7 @@ fn is_fatal_call_error(code: i64, message: &str) -> bool {
     is_fatal_call_code(code)
         || normalized.contains("call not found")
         || normalized.contains("invalid call join link")
+        || normalized.contains("anonymous calls are disabled")
 }
 
 fn vk_error_message(error: &Value) -> &str {
@@ -1127,6 +1149,20 @@ mod tests {
         assert_eq!(error_code(Some(&serde_json::json!(951))), 951);
         assert_eq!(error_code(Some(&serde_json::json!("954"))), 954);
         assert_eq!(error_code(Some(&serde_json::json!(14.0))), 14);
+    }
+
+    #[test]
+    fn vk_error_960_anonymous_calls_disabled_is_fatal() {
+        let response = serde_json::json!({
+            "error": {
+                "error_code": 960,
+                "error_msg": "Call requires auth: anonymous calls are disabled"
+            }
+        });
+        let error = check_vk_error(&response).unwrap_err();
+        assert!(error.downcast_ref::<CallUnavailable>().is_some());
+        assert!(error.to_string().contains("960"));
+        assert!(error.to_string().contains("Авто ВК"));
     }
 
     #[test]
